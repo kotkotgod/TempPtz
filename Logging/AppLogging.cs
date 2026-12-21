@@ -57,7 +57,7 @@ internal sealed class FileLogger : ILogger
         if (!IsEnabled(logLevel))
             return;
 
-        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{logLevel}] {_categoryName}: {formatter(state, exception)}";
+        var line = $"{DateTime.Now:dd.MM.yyyy HH:mm:ss} [{logLevel}] {_categoryName}: {formatter(state, exception)}";
         if (exception is not null)
             line += Environment.NewLine + exception;
 
