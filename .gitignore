@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+forecast.db
+forecast.db-wal
+forecast.db-shm
+forecast.log
