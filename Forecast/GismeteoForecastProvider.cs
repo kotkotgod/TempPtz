@@ -102,8 +102,9 @@ internal sealed class GismeteoForecastProvider : IForecastSource
         foreach (Match match in DateItemRegex.Matches(dateRow.Groups["body"].Value))
         {
             var day = int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture);
-            var month = Months[match.Groups["month"].Value];
-            dates.Add(ResolveDate(day, month, today));
+            var monthName = match.Groups["month"].Value;
+            var month = Months[monthName];
+            dates.Add(ResolveDate(day, month, monthName, today));
         }
 
         if (dates.Count == 0)
@@ -137,9 +138,19 @@ internal sealed class GismeteoForecastProvider : IForecastSource
         return result;
     }
 
-    private static DateTime ResolveDate(int day, int month, DateTime today)
+    private static DateTime ResolveDate(int day, int month, string monthName, DateTime today)
     {
-        var candidate = new DateTime(today.Year, month, day);
+        DateTime candidate;
+        try
+        {
+            candidate = new DateTime(today.Year, month, day);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new ForecastParseException(
+                $"Не удалось разобрать страницу Gismeteo: некорректная дата {day} {monthName}.");
+        }
+
         if (candidate < today)
             candidate = candidate.AddYears(1);
         return candidate;
