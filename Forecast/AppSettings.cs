@@ -14,7 +14,7 @@ internal sealed class AppSettings
 
         using var stream = File.OpenRead(path);
         using var document = JsonDocument.Parse(stream);
-        if (!document.RootElement.TryGetProperty("ProviderName", out var nameElement))
+        if (!document.RootElement.TryGetProperty(nameof(ProviderName), out var nameElement))
             throw new InvalidOperationException("В appsettings.json не задан ProviderName.");
 
         return new AppSettings
