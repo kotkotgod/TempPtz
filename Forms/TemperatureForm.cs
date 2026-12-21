@@ -101,6 +101,12 @@ public partial class TemperatureForm : Form
         try
         {
             var rows = await _provider.GetForecastAsync(dtpStart.Value.Date, dtpEnd.Value.Date, token);
+            if (IsDisposed || Disposing)
+            {
+                _logger.LogInformation("Загрузка прогноза отменена.");
+                return;
+            }
+
             token.ThrowIfCancellationRequested();
 
             dgvForecast.Rows.Clear();
@@ -116,7 +122,11 @@ public partial class TemperatureForm : Form
 
             _logger.LogInformation("Показано {Count} строк прогноза.", rows.Count);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException) when (IsDisposed || Disposing || token.IsCancellationRequested)
+        {
+            _logger.LogInformation("Загрузка прогноза отменена.");
+        }
+        catch (ObjectDisposedException) when (IsDisposed || Disposing)
         {
             _logger.LogInformation("Загрузка прогноза отменена.");
         }
@@ -146,7 +156,11 @@ public partial class TemperatureForm : Form
         }
         finally
         {
-            SetLoading(false);
+            if (!IsDisposed)
+                SetLoading(false);
+
+            if (IsDisposed || Disposing)
+                DisposeCancellationSources();
         }
     }
 
@@ -170,12 +184,22 @@ public partial class TemperatureForm : Form
 
     private void TemperatureForm_FormClosed(object? sender, FormClosedEventArgs e)
     {
+        if (!_loading)
+            DisposeCancellationSources();
+    }
+
+    private void DisposeCancellationSources()
+    {
         _loadCts?.Dispose();
+        _loadCts = null;
         _formCts.Dispose();
     }
 
     private void SetLoading(bool loading)
     {
+        if (IsDisposed || Disposing)
+            return;
+
         _loading = loading;
         btnShow.Enabled = !loading;
         btnCancel.Enabled = loading;
