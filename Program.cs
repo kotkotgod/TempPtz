@@ -1,3 +1,7 @@
+using WeatherForecast.Data;
+using WeatherForecast.Forecast;
+using WeatherForecast.Forms;
+
 namespace WeatherForecast;
 
 static class Program

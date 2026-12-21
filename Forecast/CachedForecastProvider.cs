@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
+using WeatherForecast.Data;
+using WeatherForecast.Logging;
 
-namespace WeatherForecast;
+namespace WeatherForecast.Forecast;
 
 internal sealed class CachedForecastProvider : IForecastProvider
 {

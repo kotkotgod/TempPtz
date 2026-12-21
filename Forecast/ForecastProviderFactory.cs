@@ -1,4 +1,6 @@
-namespace WeatherForecast;
+using WeatherForecast.Data;
+
+namespace WeatherForecast.Forecast;
 
 internal static class ForecastProviderFactory
 {

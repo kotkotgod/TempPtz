@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 
-namespace WeatherForecast;
+namespace WeatherForecast.Logging;
 
 internal static class AppLogging
 {

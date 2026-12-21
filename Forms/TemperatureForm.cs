@@ -2,8 +2,11 @@ using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using WeatherForecast.Data;
+using WeatherForecast.Forecast;
+using WeatherForecast.Logging;
 
-namespace WeatherForecast;
+namespace WeatherForecast.Forms;
 
 public partial class TemperatureForm : Form
 {

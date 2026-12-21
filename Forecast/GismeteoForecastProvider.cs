@@ -2,8 +2,9 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using WeatherForecast.Logging;
 
-namespace WeatherForecast;
+namespace WeatherForecast.Forecast;
 
 internal sealed class GismeteoForecastProvider : IForecastSource
 {

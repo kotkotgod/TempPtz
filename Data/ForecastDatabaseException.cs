@@ -1,4 +1,4 @@
-namespace WeatherForecast;
+namespace WeatherForecast.Data;
 
 internal sealed class ForecastDatabaseException : Exception
 {

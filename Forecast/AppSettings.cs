@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace WeatherForecast;
+namespace WeatherForecast.Forecast;
 
 internal sealed class AppSettings
 {

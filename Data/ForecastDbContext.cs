@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using WeatherForecast.Forecast;
 
-namespace WeatherForecast;
+namespace WeatherForecast.Data;
 
 internal sealed class ForecastDbContext : DbContext
 {

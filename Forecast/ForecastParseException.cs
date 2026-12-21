@@ -1,4 +1,4 @@
-namespace WeatherForecast;
+namespace WeatherForecast.Forecast;
 
 internal sealed class ForecastParseException : Exception
 {

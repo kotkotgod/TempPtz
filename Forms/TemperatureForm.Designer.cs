@@ -1,4 +1,4 @@
-namespace WeatherForecast;
+namespace WeatherForecast.Forms;
 
 partial class TemperatureForm
 {
