@@ -7,7 +7,6 @@ internal static class AppLogging
     public static ILoggerFactory Factory { get; } = LoggerFactory.Create(builder =>
     {
         builder.SetMinimumLevel(LogLevel.Information);
-        builder.AddDebug();
         builder.AddProvider(new FileLoggerProvider(Path.Combine(AppContext.BaseDirectory, "forecast.log")));
     });
 
