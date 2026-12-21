@@ -22,7 +22,7 @@ internal sealed class ForecastRepository
         {
             throw;
         }
-        catch (Exception ex) when (ex is not SqliteException and not DbUpdateException and not DbException)
+        catch (Exception ex)
         {
             throw new ForecastDatabaseException("Не удалось открыть базу данных прогноза.", ex);
         }
