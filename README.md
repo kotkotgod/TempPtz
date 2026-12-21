@@ -16,4 +16,4 @@ dotnet build WeatherForecast.csproj
 dotnet run --project WeatherForecast.csproj
 ```
 
-Готовые сборки лежат в Releases: обычная framework-dependent сборка и self-contained сборка. В каждом архиве есть `appsettings.json`.
+Готовые сборки лежат в Releases: обычная framework-dependent сборка и self-contained сборка.
