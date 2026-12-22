@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -8,19 +7,21 @@ namespace WeatherForecast.Forecast;
 
 internal sealed class GismeteoForecastProvider : IForecastSource
 {
-    private const string ForecastUrl = "https://www.gismeteo.ru/weather-petrozavodsk-3934/3-days/";
+    private const string BaseUrl = "https://www.gismeteo.ru/weather-petrozavodsk-3934/";
     private const string BrowserUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private const int LastAvailableOffset = 9;
 
     private static readonly HttpClient Http = CreateHttpClient();
+    private static readonly TimeZoneInfo MoscowTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Russian Standard Time");
     private readonly ILogger _logger = AppLogging.CreateLogger(nameof(GismeteoForecastProvider));
 
-    private static readonly Regex DateRowRegex = new(
-        @"widget-row-tod-date"">(?<body>.*?)</div>",
+    private static readonly Regex TimeRowRegex = new(
+        @"widget-row-datetime-time""(?<body>.*?)(?=<div class=""widget-row|data-row=)",
         RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
-    private static readonly Regex DateItemRegex = new(
-        @"(?<day>\d{1,2})\s+(?<month>января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)",
+    private static readonly Regex TimestampRegex = new(
+        @"timestamp=""(?<value>\d+)""",
         RegexOptions.CultureInvariant);
 
     private static readonly Regex AirTemperatureRowRegex = new(
@@ -31,31 +32,45 @@ internal sealed class GismeteoForecastProvider : IForecastSource
         @"<temperature-value\b[^>]*\bvalue=""(?<value>-?\d+)""",
         RegexOptions.CultureInvariant);
 
-    private static readonly Dictionary<string, int> Months = new()
-    {
-        ["января"] = 1,
-        ["февраля"] = 2,
-        ["марта"] = 3,
-        ["апреля"] = 4,
-        ["мая"] = 5,
-        ["июня"] = 6,
-        ["июля"] = 7,
-        ["августа"] = 8,
-        ["сентября"] = 9,
-        ["октября"] = 10,
-        ["ноября"] = 11,
-        ["декабря"] = 12
-    };
-
+    // Данные прогноза есть только на 10 дней: сегодня и следующие 9 суток.
+    // Если запрос приходит на дни позже 10, то для них ничего не запрашиваем, будто данных не нашлось.
+    // Почасовые температуры: 03 — ночь, 09 — утро, 15 — день, 21 — вечер.
+    // Загружает только выбранные недостающие дни, не дальше 10-го. 
     public async Task<IReadOnlyList<ForecastDay>> FetchAsync(
         IReadOnlyCollection<DateOnly> dates,
         CancellationToken cancellationToken)
     {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var lastAvailable = today.AddDays(LastAvailableOffset);
+        var wanted = dates
+            .Where(date => date >= today && date <= lastAvailable)
+            .Distinct()
+            .OrderBy(date => date)
+            .ToList();
+
+        if (wanted.Count == 0)
+        {
+            _logger.LogInformation("Запрошенные даты вне диапазона Gismeteo {Start}–{End}, страницы не загружались.", today, lastAvailable);
+            return [];
+        }
+
+        var tasks = wanted.Select(date => FetchDayAsync(date, today, cancellationToken)).ToArray();
+        var days = await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        _logger.LogInformation("Со страниц Gismeteo взято {Count} из {Requested} запрошенных дн.", days.Length, dates.Count);
+        return days;
+    }
+
+    // Скачивает страницу одного дня и сразу разбирает её. Отмена пользователя прерывает загрузку.
+    private async Task<ForecastDay> FetchDayAsync(DateOnly date, DateOnly today, CancellationToken cancellationToken)
+    {
+        var url = BuildUrl(date, today);
         string html;
         try
         {
-            _logger.LogInformation("Загрузка страницы Gismeteo {Url}.", ForecastUrl);
-            html = await Http.GetStringAsync(ForecastUrl, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Загрузка страницы Gismeteo {Url}.", url);
+            html = await Http.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Страница Gismeteo {Url} получена.", url);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -67,48 +82,21 @@ internal sealed class GismeteoForecastProvider : IForecastSource
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-
-        var parsed = Parse(html);
-        var wanted = dates as HashSet<DateOnly> ?? [.. dates];
-        var days = new List<ForecastDay>();
-        foreach (var pair in parsed)
-        {
-            var date = DateOnly.FromDateTime(pair.Key);
-            if (!wanted.Contains(date))
-                continue;
-
-            days.Add(new ForecastDay
-            {
-                Date = date,
-                Night = pair.Value.Night,
-                Morning = pair.Value.Morning,
-                Day = pair.Value.Day,
-                Evening = pair.Value.Evening
-            });
-        }
-
-        _logger.LogInformation("Со страницы Gismeteo взято {Count} из {Requested} запрошенных дн.", days.Count, wanted.Count);
-        return days;
+        var day = ParseDay(html, date);
+        _logger.LogInformation("Страница Gismeteo за {Date:dd.MM.yyyy} разобрана.", date);
+        return day;
     }
 
-    private static Dictionary<DateTime, DayTemperatures> Parse(string html)
+    // Разбирает почасовой ряд страницы и заполняет ночь, утро, день и вечер.
+    private ForecastDay ParseDay(string html, DateOnly expectedDate)
     {
-        var dateRow = DateRowRegex.Match(html);
-        if (!dateRow.Success)
-            throw new ForecastParseException("Не удалось разобрать страницу Gismeteo: нет строки с датами.");
+        var timeRow = TimeRowRegex.Match(html);
+        if (!timeRow.Success)
+            throw new ForecastParseException("Не удалось разобрать страницу Gismeteo: нет строки со временем.");
 
-        var dates = new List<DateTime>();
-        var today = DateTime.Today;
-        foreach (Match match in DateItemRegex.Matches(dateRow.Groups["body"].Value))
-        {
-            var day = int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture);
-            var monthName = match.Groups["month"].Value;
-            var month = Months[monthName];
-            dates.Add(ResolveDate(day, month, monthName, today));
-        }
-
-        if (dates.Count == 0)
-            throw new ForecastParseException("Не удалось разобрать страницу Gismeteo: даты не найдены.");
+        var stamps = TimestampRegex.Matches(timeRow.Groups["body"].Value);
+        if (stamps.Count == 0)
+            throw new ForecastParseException("Не удалось разобрать страницу Gismeteo: нет отметок времени.");
 
         var airRow = AirTemperatureRowRegex.Match(html);
         if (!airRow.Success)
@@ -118,42 +106,56 @@ internal sealed class GismeteoForecastProvider : IForecastSource
         if (values.Count == 0)
             throw new ForecastParseException("Не удалось разобрать страницу Gismeteo: нет значений температуры.");
 
-        if (values.Count != dates.Count * 4)
+        if (values.Count != stamps.Count)
         {
             throw new ForecastParseException(
-                $"Не удалось разобрать страницу Gismeteo: ожидалось {dates.Count * 4} значений температуры, найдено {values.Count}.");
+                $"Не удалось разобрать страницу Gismeteo: отметок времени {stamps.Count}, значений температуры {values.Count}.");
         }
 
-        var result = new Dictionary<DateTime, DayTemperatures>();
-        for (var i = 0; i < dates.Count; i++)
+        var byHour = new Dictionary<int, string>();
+        for (var i = 0; i < stamps.Count; i++)
         {
-            var offset = i * 4;
-            result[dates[i]] = new DayTemperatures(
-                values[offset].Groups["value"].Value,
-                values[offset + 1].Groups["value"].Value,
-                values[offset + 2].Groups["value"].Value,
-                values[offset + 3].Groups["value"].Value);
+            var utc = DateTimeOffset.FromUnixTimeSeconds(long.Parse(stamps[i].Groups["value"].Value)).UtcDateTime;
+            var local = TimeZoneInfo.ConvertTimeFromUtc(utc, MoscowTimeZone);
+            var localDate = DateOnly.FromDateTime(local);
+            if (localDate != expectedDate)
+            {
+                throw new ForecastParseException(
+                    $"Не удалось разобрать страницу Gismeteo: ожидалась дата {expectedDate:dd.MM.yyyy}, получена {localDate:dd.MM.yyyy}.");
+            }
+
+            byHour[local.Hour] = values[i].Groups["value"].Value;
         }
 
-        return result;
+        // 03 — ночь, 09 — утро, 15 — день, 21 — вечер.
+        return new ForecastDay
+        {
+            Date = expectedDate,
+            Night = RequireHour(byHour, 3, expectedDate),
+            Morning = RequireHour(byHour, 9, expectedDate),
+            Day = RequireHour(byHour, 15, expectedDate),
+            Evening = RequireHour(byHour, 21, expectedDate)
+        };
     }
 
-    private static DateTime ResolveDate(int day, int month, string monthName, DateTime today)
+    private string RequireHour(Dictionary<int, string> byHour, int hour, DateOnly date)
     {
-        DateTime candidate;
-        try
-        {
-            candidate = new DateTime(today.Year, month, day);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            throw new ForecastParseException(
-                $"Не удалось разобрать страницу Gismeteo: некорректная дата {day} {monthName}.");
-        }
+        if (byHour.TryGetValue(hour, out var value) && !string.IsNullOrWhiteSpace(value))
+            return value;
 
-        if (candidate < today)
-            candidate = candidate.AddYears(1);
-        return candidate;
+        throw new ForecastParseException(
+            $"Ошибка разбора: нет температуры за {hour:00}:00 для {date:dd.MM.yyyy}.");
+    }
+
+    private static string BuildUrl(DateOnly date, DateOnly today)
+    {
+        var offset = date.DayNumber - today.DayNumber;
+        return offset switch
+        {
+            0 => BaseUrl,
+            1 => BaseUrl + "tomorrow/",
+            _ => BaseUrl + (offset + 1) + "-day/"
+        };
     }
 
     private static HttpClient CreateHttpClient()
@@ -167,6 +169,4 @@ internal sealed class GismeteoForecastProvider : IForecastSource
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("ru-RU,ru;q=0.9");
         return client;
     }
-
-    private readonly record struct DayTemperatures(string Night, string Morning, string Day, string Evening);
 }

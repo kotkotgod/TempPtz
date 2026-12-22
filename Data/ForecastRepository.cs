@@ -41,7 +41,7 @@ internal sealed class ForecastRepository
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            _logger.LogInformation("Из базы прочитано {Count} дн. за {Start}–{End}.", rows.Count, start, end);
+            _logger.LogInformation("Из базы прочитано {Count} дн. за {Start}–{End}.", rows.Count, start.ToString("dd.MM.yyyy"), end.ToString("dd.MM.yyyy"));
             return rows.ToDictionary(x => x.Date);
         }
         catch (OperationCanceledException)

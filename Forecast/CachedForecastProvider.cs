@@ -16,6 +16,9 @@ internal sealed class CachedForecastProvider : IForecastProvider
         _store = store;
     }
 
+    // Сначала читает базу, затем запрашивает только недостающие даты.
+    // Сохраняет дни лишь после полной успешной загрузки.
+    // Для дат без данных возвращает пустые строки.
     public async Task<IReadOnlyList<ForecastDay>> GetForecastAsync(
         DateTime start,
         DateTime end,
